@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase";
-import { normalizePhone, phoneLast4 } from "@/lib/phone";
+import { normalizePhone, phoneLast4, toNorthAmericanTenDigit } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
@@ -40,9 +40,9 @@ export async function POST(request: NextRequest) {
     const remindToPick = body.remind_to_pick !== false;
     const weekendUpdates = body.weekend_updates !== false;
 
-    if (!playerId || !phone) {
+    if (!playerId || !phone || !toNorthAmericanTenDigit(phone)) {
       return NextResponse.json(
-        { error: "Choose your name and enter a valid phone number." },
+        { error: "Choose your name and enter a Canadian or US phone number." },
         { status: 400 }
       );
     }

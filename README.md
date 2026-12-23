@@ -45,9 +45,8 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 ADMIN_PASSWORD=pick-a-strong-password
 CRON_SECRET=pick-a-random-secret
-TWILIO_ACCOUNT_SID=your-twilio-sid
-TWILIO_AUTH_TOKEN=your-twilio-token
-TWILIO_FROM_NUMBER=+15555550100
+PRIMAL_CONNECT_TOKEN=your-primal-connect-token
+PRIMAL_CONNECT_FROM=4165483344
 ```
 
 ### 4. Run Locally
@@ -74,7 +73,7 @@ Open [http://localhost:3000](http://localhost:3000)
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `ADMIN_PASSWORD`
    - `CRON_SECRET`
-   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` if you want texts to send
+   - `PRIMAL_CONNECT_TOKEN` if you want texts to send. `PRIMAL_CONNECT_FROM` defaults to `4165483344`.
 4. Deploy! The cron jobs in `vercel.json` sync weekend games and scores, and send opted-in texts.
 5. After deploy, run `supabase/rls-tighten.sql` in the Supabase SQL editor so picks cannot be read directly with the public anon key. Run `supabase/sms.sql` if the phone tables are not there yet.
 

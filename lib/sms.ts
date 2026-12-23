@@ -1,6 +1,6 @@
 import { getServiceSupabase } from "@/lib/supabase";
 import { formatLockTime } from "@/lib/dates";
-import { phoneLast4 } from "@/lib/phone";
+import { phoneLast4, toNorthAmericanTenDigit } from "@/lib/phone";
 
 export type SmsKind = "reminder" | "saturday" | "sunday" | "monday";
 
@@ -172,34 +172,57 @@ export async function prepareWeekendMessages(
 }
 
 export function smsConfigured(): boolean {
-  return !!(
-    process.env.TWILIO_ACCOUNT_SID &&
-    process.env.TWILIO_AUTH_TOKEN &&
-    process.env.TWILIO_FROM_NUMBER
-  );
+  return !!process.env.PRIMAL_CONNECT_TOKEN;
 }
 
-export async function sendSms(to: string, body: string): Promise<void> {
-  const sid = process.env.TWILIO_ACCOUNT_SID;
-  const token = process.env.TWILIO_AUTH_TOKEN;
-  const from = process.env.TWILIO_FROM_NUMBER;
-  if (!sid || !token || !from) {
-    throw new Error("SMS is not configured");
+export interface SmsSendResult {
+  url: string;
+  from: string;
+  to_last4: string;
+  text: string;
+  accepted: boolean;
+  provider_status?: number;
+  provider_message?: string;
+}
+
+export async function sendSms(to: string, body: string): Promise<SmsSendResult> {
+  const token = process.env.PRIMAL_CONNECT_TOKEN;
+  const from = process.env.PRIMAL_CONNECT_FROM || "4165483344";
+  const destination = toNorthAmericanTenDigit(to);
+  const request: SmsSendResult = {
+    url: "https://app.primalconnect.com/api/sms",
+    from,
+    to_last4: destination ? destination.slice(-4) : phoneLast4(to),
+    text: body,
+    accepted: false,
+  };
+  if (!token) {
+    return { ...request, provider_message: "SMS is not configured" };
+  }
+  if (!destination) {
+    return {
+      ...request,
+      provider_message: "Phone number must be a Canadian or US mobile number",
+    };
   }
 
-  const auth = Buffer.from(`${sid}:${token}`).toString("base64");
-  const response = await fetch(
-    `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ To: to, From: from, Body: body }),
-    }
-  );
-  if (!response.ok) {
-    throw new Error(`Twilio send failed (${response.status})`);
-  }
+  const response = await fetch(request.url, {
+    method: "POST",
+    headers: {
+      token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: destination,
+      text: body,
+    }),
+  });
+  const result = (await response.json()) as { status?: number; message?: string };
+  return {
+    ...request,
+    accepted: result.status === 200,
+    provider_status: result.status,
+    provider_message: result.message,
+  };
 }
