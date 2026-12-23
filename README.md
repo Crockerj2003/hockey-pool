@@ -71,17 +71,16 @@ Open [http://localhost:3000](http://localhost:3000)
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `ADMIN_PASSWORD`
    - `CRON_SECRET`
-4. Deploy! The cron job in `vercel.json` will auto-sync scores every 15 minutes on game days
+4. Deploy! The cron jobs in `vercel.json` sync weekend games and scores.
+5. After deploy, run `supabase/rls-tighten.sql` in the Supabase SQL editor so picks cannot be read directly with the public anon key.
 
 ### Cron Job
 
-The cron schedule in `vercel.json` runs every 15 minutes on Fri/Sat/Sun from 5PM-11PM UTC:
-
-```
-*/15 17-23 * * 5,6,0
-```
+`vercel.json` syncs every 30 minutes Monday-Thursday from 12:00-23:00 UTC, every 10 minutes Friday-Sunday from 12:00-23:00 UTC, and every 10 minutes from 00:00-05:00 UTC on Saturday, Sunday, and Monday so late games still update. Playoff stats sync every 2 hours once the playoff UI is on and picks are locked.
 
 For the Vercel cron to authenticate, it sends the `CRON_SECRET` as a bearer token. Make sure this env var is set.
+
+Live site: https://hockey-pool-2026.vercel.app
 
 ## How It Works
 
@@ -90,4 +89,5 @@ For the Vercel cron to authenticate, it sends the `CRON_SECRET` as a bearer toke
 3. **Players** visit the site, select their name, and pick winners for each game
 4. **Picks lock** when the first game of the weekend starts
 5. **Scores update** automatically via the cron job
-6. **Leaderboard** shows who's winning this weekend and all-time
+6. **Leaderboard** shows who's winning this weekend and all-time win percentage
+7. Until lock, players can review their own submitted picks, and everyone can see who still needs to pick

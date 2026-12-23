@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, getServiceSupabase } from "@/lib/supabase";
+import { isAdminRequest } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +27,7 @@ export async function GET(request: NextRequest) {
 
 // POST /api/players - Add a new player (admin only)
 export async function POST(request: NextRequest) {
-  const authHeader = request.headers.get("authorization");
-  if (authHeader?.replace("Bearer ", "") !== process.env.ADMIN_PASSWORD) {
+  if (!isAdminRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -71,18 +71,27 @@ export async function POST(request: NextRequest) {
 
 // PATCH /api/players - Toggle player active status (admin only)
 export async function PATCH(request: NextRequest) {
-  const authHeader = request.headers.get("authorization");
-  if (authHeader?.replace("Bearer ", "") !== process.env.ADMIN_PASSWORD) {
+  if (!isAdminRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
-    const { id, is_active } = await request.json();
+    const { id, is_active, name } = await request.json();
     const serviceSupabase = getServiceSupabase();
+    const update: { is_active?: boolean; name?: string } = {};
+    if (typeof is_active === "boolean") update.is_active = is_active;
+    if (typeof name === "string" && name.trim()) update.name = name.trim();
+
+    if (!id || Object.keys(update).length === 0) {
+      return NextResponse.json(
+        { error: "id and a name or active flag are required" },
+        { status: 400 }
+      );
+    }
 
     const { data, error } = await serviceSupabase
       .from("players")
-      .update({ is_active })
+      .update(update)
       .eq("id", id)
       .select()
       .single();

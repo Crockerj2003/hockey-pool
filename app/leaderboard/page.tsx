@@ -9,7 +9,8 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Trophy, Loader2, Medal, ChevronDown, ChevronUp } from "lucide-react";
-import { formatDisplayDate, isWeekendLocked } from "@/lib/dates";
+import { formatDisplayDate, formatLockTime, isWeekendLocked } from "@/lib/dates";
+import MissingPicks from "@/components/MissingPicks";
 import { usePlayoffsUiEnabled } from "@/lib/features";
 import GameCard from "@/components/GameCard";
 
@@ -58,6 +59,9 @@ export default function LeaderboardPage() {
   const [loadingPlayerId, setLoadingPlayerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [currentPlayer, setCurrentPlayer] = useState<string | null>(null);
+  const [viewingPrevious, setViewingPrevious] = useState(false);
+  const [missingNames, setMissingNames] = useState<string[]>([]);
+  const [lockTime, setLockTime] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentPlayer(localStorage.getItem("hockey-pool-player"));
@@ -97,6 +101,11 @@ export default function LeaderboardPage() {
         setLeaderboard(data.leaderboard || []);
         setTotalGames(data.total_games || 0);
         setWeeks(data.weeks || []);
+        setViewingPrevious(
+          typeof data.selected_week_id === "string" &&
+            typeof data.current_week_id === "string" &&
+            data.selected_week_id !== data.current_week_id
+        );
         if (
           mode === "weekend" &&
           !selectedWeekId &&
@@ -111,6 +120,36 @@ export default function LeaderboardPage() {
       })
       .finally(() => setLoading(false));
   }, [mode, selectedWeekId, playoffsEnabled]);
+
+  useEffect(() => {
+    fetch("/api/picks", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
+        setMissingNames(
+          (data.missing_players || []).map((player: { name: string }) => player.name)
+        );
+        setLockTime(data.week?.lock_time || null);
+      })
+      .catch(() => {
+        setMissingNames([]);
+      });
+  }, [mode, selectedWeekId]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (mode === "playoff") return;
+      const params = new URLSearchParams({ mode, t: String(Date.now()) });
+      if (mode === "weekend" && selectedWeekId) params.set("week_id", selectedWeekId);
+      fetch(`/api/leaderboard?${params.toString()}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((data) => {
+          setLeaderboard(data.leaderboard || []);
+          setTotalGames(data.total_games || 0);
+        })
+        .catch(() => undefined);
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [mode, selectedWeekId]);
 
   useEffect(() => {
     setExpandedPlayerId(null);
@@ -130,17 +169,18 @@ export default function LeaderboardPage() {
         cache: "no-store",
       });
       const data = await res.json();
-      const picks = (data.picks || []) as PickType[];
+      const revealed = !!data.revealed || isWeekendLocked(data.week?.lock_time || null);
+      const picks = revealed ? ((data.picks || []) as PickType[]) : [];
       const games = (data.games || []) as Game[];
       const pickMap: Record<string, string> = {};
       picks.forEach((p) => {
-        pickMap[p.game_id] = p.picked_team;
+        if (p.picked_team) pickMap[p.game_id] = p.picked_team;
       });
       setPlayerPicksByPlayerId((prev) => ({ ...prev, [playerId]: pickMap }));
       setGamesByPlayerId((prev) => ({ ...prev, [playerId]: games }));
       setPicksRevealedByPlayerId((prev) => ({
         ...prev,
-        [playerId]: isWeekendLocked(data.week?.lock_time || null),
+        [playerId]: revealed,
       }));
     } finally {
       setLoadingPlayerId(null);
@@ -179,7 +219,7 @@ export default function LeaderboardPage() {
         <button
           onClick={() => setMode("weekend")}
           className={cn(
-            "rounded-md py-2.5 text-xs font-medium transition-all sm:text-sm",
+            "min-w-0 rounded-md px-1 py-2.5 text-[11px] font-medium transition-all sm:text-sm",
             !playoffsEnabled && "flex-1",
             mode === "weekend"
               ? "bg-primary text-primary-foreground shadow"
@@ -191,7 +231,7 @@ export default function LeaderboardPage() {
         <button
           onClick={() => setMode("alltime")}
           className={cn(
-            "rounded-md py-2.5 text-xs font-medium transition-all sm:text-sm",
+            "min-w-0 rounded-md px-1 py-2.5 text-[11px] font-medium transition-all sm:text-sm",
             !playoffsEnabled && "flex-1",
             mode === "alltime"
               ? "bg-primary text-primary-foreground shadow"
@@ -214,6 +254,17 @@ export default function LeaderboardPage() {
           </button>
         )}
       </div>
+
+      {mode === "weekend" && viewingPrevious && (
+        <div className="mb-4 rounded-lg bg-secondary/60 px-4 py-3 text-sm text-muted-foreground">
+          This weekend is still open, so standings are showing the last scored
+          weekend. Use the week list to switch.
+        </div>
+      )}
+
+      {mode === "weekend" && !viewingPrevious && (
+        <MissingPicks names={missingNames} lockLabel={formatLockTime(lockTime)} />
+      )}
 
       {mode === "weekend" && weeks.length > 0 && (
         <div className="mb-4">
@@ -336,10 +387,24 @@ export default function LeaderboardPage() {
 
                   {/* Score */}
                   <div className="text-right">
-                    <div className="text-lg font-bold">{entry.correct}</div>
-                    <div className="text-xs text-muted-foreground">
-                      /{mode === "weekend" ? totalGames : entry.total}
+                    <div className="text-lg font-bold">
+                      {mode === "alltime" && typeof entry.win_pct === "number"
+                        ? `${entry.win_pct}%`
+                        : entry.correct}
                     </div>
+                    <div className="text-xs text-muted-foreground">
+                      {mode === "alltime"
+                        ? `${entry.correct}/${entry.total}`
+                        : `/${totalGames}`}
+                    </div>
+                    {mode === "alltime" && (
+                      <div className="text-[11px] text-muted-foreground">
+                        {entry.weeks_played || 0} wk
+                        {typeof entry.streak === "number" && entry.streak > 0
+                          ? ` · ${entry.streak} streak`
+                          : ""}
+                      </div>
+                    )}
                   </div>
 
                   {mode === "weekend" && (

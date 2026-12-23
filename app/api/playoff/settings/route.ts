@@ -1,14 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, getServiceSupabase } from "@/lib/supabase";
+import { isAdminRequest } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
-
-function isAuthorized(request: NextRequest): boolean {
-  const authHeader = request.headers.get("authorization");
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  const token = authHeader?.replace("Bearer ", "");
-  return token === adminPassword;
-}
 
 /** Public: read playoff settings (includes ui_enabled). */
 export async function GET() {
@@ -25,9 +19,9 @@ export async function GET() {
   return NextResponse.json({ settings: data });
 }
 
-/** PATCH body: { picks_lock_at?: string | null, ui_enabled?: boolean } */
+/** PATCH body: { picks_lock_at?: string | null, ui_enabled?: boolean, season_id?: string, bracket_calendar_year?: number } */
 export async function PATCH(request: NextRequest) {
-  if (!isAuthorized(request)) {
+  if (!isAdminRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -54,6 +48,17 @@ export async function PATCH(request: NextRequest) {
 
     if (typeof body.ui_enabled === "boolean") {
       update.ui_enabled = body.ui_enabled;
+    }
+
+    if (typeof body.season_id === "string" && body.season_id.trim()) {
+      update.season_id = body.season_id.trim();
+    }
+
+    if (
+      typeof body.bracket_calendar_year === "number" &&
+      Number.isInteger(body.bracket_calendar_year)
+    ) {
+      update.bracket_calendar_year = body.bracket_calendar_year;
     }
 
     if (Object.keys(update).length === 0) {

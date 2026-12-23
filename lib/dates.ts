@@ -122,3 +122,15 @@ export function isWeekendLocked(lockTime: string | null): boolean {
   if (!lockTime) return false;
   return new Date() >= new Date(lockTime);
 }
+
+export function formatLockTime(isoString: string | null): string {
+  if (!isoString) return "when the first game starts";
+  return new Date(isoString).toLocaleString("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+}

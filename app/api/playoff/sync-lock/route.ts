@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase";
 import { findFirstPlayoffPuckDropUtc } from "@/lib/nhl-playoff";
+import { isCronOrAdminRequest } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
 function isAuthorized(request: NextRequest): boolean {
-  const authHeader = request.headers.get("authorization");
-  const cronSecret = process.env.CRON_SECRET;
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  const token = authHeader?.replace("Bearer ", "");
-  return token === cronSecret || token === adminPassword;
+  return isCronOrAdminRequest(request);
 }
 
 export async function POST(request: NextRequest) {

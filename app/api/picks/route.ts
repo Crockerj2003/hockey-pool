@@ -1,20 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { getServiceSupabase } from "@/lib/supabase";
-import { getCurrentWeekendDates } from "@/lib/dates";
+import { getCurrentWeekendDates, isWeekendLocked } from "@/lib/dates";
+import { attachLiveScores } from "@/lib/scores";
+import { Pick } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+function redactPick(pick: Pick): Pick {
+  return {
+    ...pick,
+    picked_team: "",
+    is_correct: null,
+  };
+}
 
 // GET /api/picks?player_id=xxx or GET /api/picks (all picks for current weekend)
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const playerId = searchParams.get("player_id");
   const weekId = searchParams.get("week_id");
+  const service = getServiceSupabase();
 
-  let week: { id: string; lock_time: string | null } | null = null;
+  let week: {
+    id: string;
+    lock_time: string | null;
+    start_date?: string;
+    end_date?: string;
+  } | null = null;
 
   if (weekId) {
-    const { data } = await supabase
+    const { data } = await service
       .from("weeks")
       .select("*")
       .eq("id", weekId)
@@ -23,8 +39,7 @@ export async function GET(request: NextRequest) {
   } else {
     const { friday, sunday } = getCurrentWeekendDates();
 
-    // Get the current week
-    const { data } = await supabase
+    const { data } = await service
       .from("weeks")
       .select("*")
       .eq("start_date", friday)
@@ -34,36 +49,70 @@ export async function GET(request: NextRequest) {
   }
 
   if (!week) {
-    return NextResponse.json({ picks: [], games: [] });
+    return NextResponse.json({
+      picks: [],
+      games: [],
+      revealed: false,
+      submitted_player_ids: [],
+      missing_players: [],
+    });
   }
 
-  // Get games for this week
-  const { data: games } = await supabase
+  const { data: games } = await service
     .from("games")
     .select("*")
     .eq("week_id", week.id)
     .order("game_date", { ascending: true })
     .order("game_time", { ascending: true });
 
-  // Get picks
-  let picksQuery = supabase
+  const gameRows = games || [];
+  const gameIds = gameRows.map((g) => g.id);
+  const revealed = isWeekendLocked(week.lock_time);
+
+  let picksQuery = service
     .from("picks")
     .select("*, game:games(*)")
-    .in(
-      "game_id",
-      (games || []).map((g) => g.id)
-    );
+    .in("game_id", gameIds.length > 0 ? gameIds : ["00000000-0000-0000-0000-000000000000"]);
 
   if (playerId) {
     picksQuery = picksQuery.eq("player_id", playerId);
   }
 
-  const { data: picks } = await picksQuery;
+  const { data: picks } = gameIds.length > 0 ? await picksQuery : { data: [] };
+  const rawPicks = (picks || []) as Pick[];
+
+  const { data: submissionRows } =
+    gameIds.length > 0
+      ? await service.from("picks").select("player_id").in("game_id", gameIds)
+      : { data: [] };
+  const submittedIds = Array.from(
+    new Set((submissionRows || []).map((row) => row.player_id))
+  );
+
+  const { data: players } = await supabase
+    .from("players")
+    .select("id,name,is_active")
+    .eq("is_active", true)
+    .order("name", { ascending: true });
+
+  const missing_players = (players || [])
+    .filter((player) => !submittedIds.includes(player.id))
+    .map((player) => ({ id: player.id, name: player.name }));
+
+  const visiblePicks =
+    revealed || playerId
+      ? rawPicks
+      : rawPicks.map((pick) => redactPick(pick));
+
+  const scoredGames = await attachLiveScores(gameRows);
 
   return NextResponse.json({
-    picks: picks || [],
-    games: games || [],
+    picks: visiblePicks,
+    games: scoredGames,
     week,
+    revealed,
+    submitted_player_ids: submittedIds,
+    missing_players: revealed ? [] : missing_players,
   });
 }
 
@@ -84,9 +133,9 @@ export async function POST(request: NextRequest) {
     }
 
     const { friday, sunday } = getCurrentWeekendDates();
+    const serviceSupabase = getServiceSupabase();
 
-    // Get active week and check lock state
-    const { data: week } = await supabase
+    const { data: week } = await serviceSupabase
       .from("weeks")
       .select("*")
       .eq("start_date", friday)
@@ -107,8 +156,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Ensure submitted picks belong to games in this week.
-    const { data: games } = await supabase
+    const { data: games } = await serviceSupabase
       .from("games")
       .select("id")
       .eq("week_id", week.id);
@@ -140,8 +188,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Hard lock after first submission: no edits/updates.
-    const { count: existingCount } = await supabase
+    const { count: existingCount } = await serviceSupabase
       .from("picks")
       .select("*", { count: "exact", head: true })
       .eq("player_id", player_id)
@@ -154,9 +201,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const serviceSupabase = getServiceSupabase();
-
-    // Insert picks once for this weekend.
     const insertData = picks.map((p) => ({
       player_id,
       game_id: p.game_id,

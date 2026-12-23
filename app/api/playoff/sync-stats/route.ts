@@ -4,20 +4,39 @@ import {
   extractPlayoffFantasyValue,
   fetchPlayerLanding,
 } from "@/lib/nhl-playoff";
+import { isCronOrAdminRequest } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
 function isAuthorized(request: NextRequest): boolean {
-  const authHeader = request.headers.get("authorization");
-  const cronSecret = process.env.CRON_SECRET;
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  const token = authHeader?.replace("Bearer ", "");
-  return token === cronSecret || token === adminPassword;
+  return isCronOrAdminRequest(request);
+}
+
+export async function GET(request: NextRequest) {
+  return POST(request);
 }
 
 export async function POST(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const gate = getServiceSupabase();
+  const { data: settings } = await gate
+    .from("playoff_settings")
+    .select("ui_enabled, picks_lock_at")
+    .limit(1)
+    .maybeSingle();
+
+  const locked =
+    !!settings?.picks_lock_at &&
+    new Date() >= new Date(settings.picks_lock_at);
+  if (!settings?.ui_enabled || !locked) {
+    return NextResponse.json({
+      success: true,
+      skipped: true,
+      reason: "Playoff stats sync waits until the playoff UI is on and picks are locked.",
+    });
   }
 
   const supabase = getServiceSupabase();
@@ -39,7 +58,7 @@ export async function POST(request: NextRequest) {
     } catch {
       stats.set(nhlId, 0);
     }
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 20));
   }
 
   let updated = 0;

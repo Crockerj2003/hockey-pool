@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
 import { getServiceSupabase } from "@/lib/supabase";
 import {
   fetchPlayoffBracketTeams,
@@ -11,6 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const playerId = request.nextUrl.searchParams.get("player_id");
 
+  const supabase = getServiceSupabase();
   const { data: settings } = await supabase
     .from("playoff_settings")
     .select("picks_lock_at")
@@ -45,6 +45,9 @@ export async function GET(request: NextRequest) {
 
   const picksWithNames = (picks || []).map((row) => ({
     ...row,
+    player_name: picks_locked ? row.player_name : "",
+    team_abbrev: picks_locked ? row.team_abbrev : "",
+    nhl_player_id: picks_locked ? row.nhl_player_id : 0,
     player_name_display: nameById.get(row.player_id) ?? "Unknown",
   }));
 
@@ -73,7 +76,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { data: settings } = await supabase
+    const serviceForLock = getServiceSupabase();
+    const { data: settings } = await serviceForLock
       .from("playoff_settings")
       .select("picks_lock_at, bracket_calendar_year")
       .limit(1)
@@ -89,7 +93,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { count: existing } = await supabase
+    const { count: existing } = await serviceForLock
       .from("playoff_picks")
       .select("*", { count: "exact", head: true })
       .eq("player_id", player_id);
