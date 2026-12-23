@@ -19,20 +19,29 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [authToken, setAuthToken] = useState("");
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/admin", { credentials: "include", cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => setAuthenticated(!!data.authenticated))
+      .catch(() => setAuthenticated(false))
+      .finally(() => setCheckingSession(false));
+  }, []);
 
   const handleLogin = async () => {
     setAuthError("");
     try {
       const res = await fetch("/api/admin", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
 
       if (res.ok) {
         setAuthenticated(true);
-        setAuthToken(password);
+        setPassword("");
       } else {
         setAuthError("Invalid password");
       }
@@ -40,6 +49,14 @@ export default function AdminPage() {
       setAuthError("Connection error");
     }
   };
+
+  if (checkingSession) {
+    return (
+      <div className="px-4 py-12 text-center text-sm text-muted-foreground">
+        Checking admin session…
+      </div>
+    );
+  }
 
   if (!authenticated) {
     return (
@@ -75,7 +92,7 @@ export default function AdminPage() {
     );
   }
 
-  return <AdminDashboard authToken={authToken} />;
+  return <AdminDashboard />;
 }
 
 function PlayoffsAdminPanel({
@@ -88,6 +105,8 @@ function PlayoffsAdminPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [currentLock, setCurrentLock] = useState<string | null>(null);
   const [uiEnabled, setUiEnabled] = useState(false);
+  const [seasonId, setSeasonId] = useState("20262027");
+  const [bracketYear, setBracketYear] = useState("2027");
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -95,6 +114,10 @@ function PlayoffsAdminPanel({
       const data = await res.json();
       setCurrentLock(data.settings?.picks_lock_at ?? null);
       setUiEnabled(!!data.settings?.ui_enabled);
+      if (data.settings?.season_id) setSeasonId(data.settings.season_id);
+      if (data.settings?.bracket_calendar_year) {
+        setBracketYear(String(data.settings.bracket_calendar_year));
+      }
     } catch {
       setCurrentLock(null);
       setUiEnabled(false);
@@ -167,6 +190,52 @@ function PlayoffsAdminPanel({
             />
           </button>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4">
+        <p className="mb-2 text-sm font-medium">Playoff season</p>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Update these before the next postseason. Saving does not change past
+          rosters.
+        </p>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <input
+            value={seasonId}
+            onChange={(e) => setSeasonId(e.target.value)}
+            placeholder="20262027"
+            className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+          />
+          <input
+            value={bracketYear}
+            onChange={(e) => setBracketYear(e.target.value)}
+            placeholder="2027"
+            className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+          />
+        </div>
+        <button
+          type="button"
+          disabled={!!busy}
+          onClick={() =>
+            run("season", async () => {
+              const year = Number(bracketYear);
+              const res = await fetch("/api/playoff/settings", {
+                method: "PATCH",
+                headers,
+                body: JSON.stringify({
+                  season_id: seasonId,
+                  bracket_calendar_year: year,
+                }),
+              });
+              const data = await res.json();
+              setStatusMsg(
+                res.ok ? "Playoff season saved" : data.error || "Failed to save season"
+              );
+            })
+          }
+          className="w-full rounded-lg bg-primary py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        >
+          Save season
+        </button>
       </div>
 
       <p className="text-sm text-muted-foreground">
@@ -304,7 +373,7 @@ function PlayoffsAdminPanel({
   );
 }
 
-function AdminDashboard({ authToken }: { authToken: string }) {
+function AdminDashboard() {
   const [players, setPlayers] = useState<Player[]>([]);
   const [games, setGames] = useState<Game[]>([]);
   const [newPlayerName, setNewPlayerName] = useState("");
@@ -312,13 +381,15 @@ function AdminDashboard({ authToken }: { authToken: string }) {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [playerError, setPlayerError] = useState("");
+  const [missingNames, setMissingNames] = useState<string[]>([]);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [activeTab, setActiveTab] = useState<
     "players" | "sync" | "override" | "playoffs"
   >("players");
 
   const headers = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${authToken}`,
   };
 
   const loadPlayers = useCallback(async () => {
@@ -331,6 +402,9 @@ function AdminDashboard({ authToken }: { authToken: string }) {
     const res = await fetch("/api/picks");
     const data = await res.json();
     setGames(data.games || []);
+    setMissingNames(
+      (data.missing_players || []).map((player: { name: string }) => player.name)
+    );
   }, []);
 
   useEffect(() => {
@@ -362,6 +436,24 @@ function AdminDashboard({ authToken }: { authToken: string }) {
     } finally {
       setAddingPlayer(false);
     }
+  };
+
+  const renamePlayer = async (id: string) => {
+    const name = renameValue.trim();
+    if (!name) return;
+    const res = await fetch("/api/players", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ id, name }),
+    });
+    if (!res.ok) {
+      const data = await res.json();
+      setPlayerError(data.error || "Failed to rename player");
+      return;
+    }
+    setRenameId(null);
+    setRenameValue("");
+    loadPlayers();
   };
 
   const togglePlayer = async (id: string, currentActive: boolean) => {
@@ -471,14 +563,49 @@ function AdminDashboard({ authToken }: { authToken: string }) {
             <p className="mb-4 text-sm text-red-400">{playerError}</p>
           )}
 
+          {missingNames.length > 0 && (
+            <div className="mb-4 rounded-xl border border-border bg-card p-4">
+              <p className="text-sm font-semibold">Still need to pick</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {missingNames.join(" · ")}
+              </p>
+            </div>
+          )}
+
           {/* Player list */}
           <div className="space-y-2">
             {players.map((player) => (
               <div
                 key={player.id}
-                className="flex items-center justify-between rounded-xl border border-border bg-card p-4"
+                className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-4"
               >
-                <span className="font-medium">{player.name}</span>
+                {renameId === player.id ? (
+                  <div className="flex min-w-0 flex-1 gap-2">
+                    <input
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => renamePlayer(player.id)}
+                      className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground"
+                    >
+                      Save
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameId(player.id);
+                      setRenameValue(player.name);
+                    }}
+                    className="min-w-0 truncate text-left font-medium"
+                  >
+                    {player.name}
+                  </button>
+                )}
                 <button
                   onClick={() => togglePlayer(player.id, player.is_active)}
                   className={cn(
@@ -530,9 +657,9 @@ function AdminDashboard({ authToken }: { authToken: string }) {
           <div className="rounded-lg bg-secondary/50 p-4 text-sm text-muted-foreground">
             <p className="font-medium text-foreground">Auto-sync schedule</p>
             <p className="mt-1">
-              Cron job runs every 30 minutes daily from 12PM-11PM UTC so
-              upcoming weekend games are synced before Friday. You can also
-              trigger a manual sync anytime using the button above.
+              Cron syncs every 30 minutes Monday-Thursday and every 10 minutes
+              Friday-Sunday, including late games. You can also trigger a
+              manual sync anytime using the button above.
             </p>
           </div>
         </div>

@@ -2,8 +2,14 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Game, Player, Pick as PickType } from "@/lib/types";
-import { formatDisplayDate, isWeekendLocked } from "@/lib/dates";
+import {
+  formatDisplayDate,
+  formatLockTime,
+  isWeekendLocked,
+} from "@/lib/dates";
 import GameCard from "@/components/GameCard";
+import MissingPicks from "@/components/MissingPicks";
+import PhoneReminders from "@/components/PhoneReminders";
 import { Lock, Send, Loader2, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -13,13 +19,15 @@ export default function RegularSeasonPicks() {
   const [games, setGames] = useState<Game[]>([]);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [existingPicks, setExistingPicks] = useState<PickType[]>([]);
+  const [submittedIds, setSubmittedIds] = useState<string[]>([]);
+  const [missingNames, setMissingNames] = useState<string[]>([]);
   const [lockTime, setLockTime] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadSelectablePlayers = useCallback(async () => {
+  const loadPlayers = useCallback(async () => {
     try {
       const [playersRes, picksRes] = await Promise.all([
         fetch("/api/players", { cache: "no-store" }),
@@ -27,48 +35,53 @@ export default function RegularSeasonPicks() {
       ]);
       const playersData = await playersRes.json();
       const picksData = await picksRes.json();
-      const submittedPlayerIds = new Set<string>(
-        (picksData.picks || []).map((p: PickType) => p.player_id)
+      setPlayers(playersData.players || []);
+      setSubmittedIds(picksData.submitted_player_ids || []);
+      setMissingNames(
+        (picksData.missing_players || []).map((player: { name: string }) => player.name)
       );
-      const availablePlayers = (playersData.players || []).filter(
-        (p: Player) => !submittedPlayerIds.has(p.id)
-      );
-      setPlayers(availablePlayers);
+      setLockTime(picksData.week?.lock_time || null);
     } catch {
       setError("Failed to load players");
     }
   }, []);
 
-  useEffect(() => {
-    loadSelectablePlayers();
-  }, [loadSelectablePlayers]);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const url = selectedPlayer
+          ? `/api/picks?player_id=${selectedPlayer}`
+          : "/api/picks";
+        const res = await fetch(url, { cache: "no-store" });
+        const data = await res.json();
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const url = selectedPlayer
-        ? `/api/picks?player_id=${selectedPlayer}`
-        : "/api/picks";
-      const res = await fetch(url);
-      const data = await res.json();
+        setGames(data.games || []);
+        setLockTime(data.week?.lock_time || null);
 
-      setGames(data.games || []);
-      setLockTime(data.week?.lock_time || null);
-
-      if (selectedPlayer && data.picks) {
-        const pickMap: Record<string, string> = {};
-        data.picks.forEach((p: PickType) => {
-          pickMap[p.game_id] = p.picked_team;
-        });
-        setPicks(pickMap);
-        setExistingPicks(data.picks);
+        if (selectedPlayer && data.picks) {
+          const pickMap: Record<string, string> = {};
+          data.picks.forEach((p: PickType) => {
+            if (p.picked_team) pickMap[p.game_id] = p.picked_team;
+          });
+          setPicks(pickMap);
+          setExistingPicks(data.picks);
+        } else if (!selectedPlayer) {
+          setPicks({});
+          setExistingPicks([]);
+        }
+      } catch {
+        setError("Failed to load games");
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch {
-      setError("Failed to load games");
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedPlayer]);
+    },
+    [selectedPlayer]
+  );
+
+  useEffect(() => {
+    loadPlayers();
+  }, [loadPlayers]);
 
   useEffect(() => {
     loadData();
@@ -80,7 +93,7 @@ export default function RegularSeasonPicks() {
   }, []);
 
   useEffect(() => {
-    if (selectedPlayer && !players.some((p) => p.id === selectedPlayer)) {
+    if (selectedPlayer && players.length > 0 && !players.some((p) => p.id === selectedPlayer)) {
       setSelectedPlayer("");
       setPicks({});
       setExistingPicks([]);
@@ -88,21 +101,36 @@ export default function RegularSeasonPicks() {
     }
   }, [players, selectedPlayer]);
 
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      loadPlayers();
+      loadData(true);
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [loadPlayers, loadData]);
+
   const handlePlayerChange = (playerId: string) => {
     setSelectedPlayer(playerId);
     setPicks({});
     setExistingPicks([]);
     setSubmitted(false);
-    localStorage.setItem("hockey-pool-player", playerId);
+    setError(null);
+    if (playerId) localStorage.setItem("hockey-pool-player", playerId);
+    else localStorage.removeItem("hockey-pool-player");
   };
 
+  const alreadySubmitted = existingPicks.length > 0;
+  const locked = isWeekendLocked(lockTime);
+  const canEdit = !!selectedPlayer && !locked && !alreadySubmitted;
+
   const handlePick = (gameId: string, team: string) => {
+    if (!canEdit) return;
     setPicks((prev) => ({ ...prev, [gameId]: team }));
     setSubmitted(false);
   };
 
   const handleSubmit = async () => {
-    if (!selectedPlayer) return;
+    if (!selectedPlayer || !canEdit) return;
     if (Object.keys(picks).length !== games.length) {
       setError("Pick a winner for every game before submitting.");
       return;
@@ -130,13 +158,9 @@ export default function RegularSeasonPicks() {
       if (!res.ok) {
         setError(data.error || "Failed to submit picks");
       } else {
-        const submittedPlayerId = selectedPlayer;
         setSubmitted(true);
-        setSelectedPlayer("");
-        setPicks({});
-        setExistingPicks([]);
-        localStorage.removeItem("hockey-pool-player");
-        setPlayers((prev) => prev.filter((p) => p.id !== submittedPlayerId));
+        await loadPlayers();
+        await loadData(true);
         setTimeout(() => setSubmitted(false), 3000);
       }
     } catch {
@@ -145,8 +169,6 @@ export default function RegularSeasonPicks() {
       setSubmitting(false);
     }
   };
-
-  const locked = isWeekendLocked(lockTime);
 
   const gamesByDate = games.reduce(
     (acc, game) => {
@@ -160,6 +182,11 @@ export default function RegularSeasonPicks() {
   const sortedDates = Object.keys(gamesByDate).sort();
   const pickedCount = Object.keys(picks).length;
   const totalGames = games.length;
+  const lockLabel = formatLockTime(lockTime);
+  const hasFriday = games.some((game) => {
+    const day = new Date(`${game.game_date}T12:00:00`).getDay();
+    return day === 5;
+  });
 
   return (
     <div>
@@ -168,6 +195,11 @@ export default function RegularSeasonPicks() {
         <p className="text-sm text-muted-foreground">
           Pick the winner of each game
         </p>
+        {lockTime && !locked && (
+          <p className="mt-2 text-sm text-foreground">
+            Picks lock {lockLabel}.
+          </p>
+        )}
       </div>
 
       <div className="mb-4">
@@ -179,11 +211,33 @@ export default function RegularSeasonPicks() {
           <option value="">Select your name...</option>
           {players.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name}
+              {submittedIds.includes(p.id) ? `${p.name} (submitted)` : p.name}
             </option>
           ))}
         </select>
       </div>
+
+      {!selectedPlayer && games.length > 0 && (
+        <div className="mb-4 rounded-lg bg-secondary/60 px-4 py-3 text-sm text-muted-foreground">
+          Select your name to pick winners.
+        </div>
+      )}
+
+      {selectedPlayer && <PhoneReminders playerId={selectedPlayer} />}
+
+      {!locked && (
+        <MissingPicks names={missingNames} lockLabel={lockLabel} />
+      )}
+
+      {alreadySubmitted && !locked && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg bg-green-500/10 px-4 py-3 text-sm text-green-400">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>
+            Your picks are in. You can review them below until they lock{" "}
+            {lockLabel}.
+          </span>
+        </div>
+      )}
 
       {locked && (
         <div className="mb-4 flex items-center gap-2 rounded-lg bg-yellow-500/10 px-4 py-3 text-sm text-yellow-400">
@@ -211,6 +265,12 @@ export default function RegularSeasonPicks() {
         </div>
       )}
 
+      {!loading && games.length > 0 && !hasFriday && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          No Friday games this weekend. The slate starts on the first day below.
+        </p>
+      )}
+
       {!loading &&
         sortedDates.map((date) => (
           <div key={date} className="mb-6">
@@ -223,8 +283,8 @@ export default function RegularSeasonPicks() {
                   key={game.id}
                   game={game}
                   pickedTeam={picks[game.id]}
-                  onPick={selectedPlayer ? handlePick : undefined}
-                  locked={locked || !selectedPlayer}
+                  onPick={canEdit ? handlePick : undefined}
+                  locked={!canEdit}
                   showResult={locked}
                 />
               ))}
@@ -232,18 +292,13 @@ export default function RegularSeasonPicks() {
           </div>
         ))}
 
-      {selectedPlayer && !locked && games.length > 0 && (
+      {canEdit && games.length > 0 && (
         <div className="fixed bottom-16 left-0 right-0 z-40 border-t border-border bg-background/95 p-4 backdrop-blur">
           <div className="mx-auto max-w-lg">
             <div className="mb-2 flex items-center justify-between text-sm">
               <span className="text-muted-foreground">
                 {pickedCount}/{totalGames} games picked
               </span>
-              {existingPicks.length > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  Previously saved picks loaded
-                </span>
-              )}
             </div>
             <button
               onClick={handleSubmit}
@@ -274,9 +329,7 @@ export default function RegularSeasonPicks() {
         </div>
       )}
 
-      {selectedPlayer && !locked && games.length > 0 && (
-        <div className="h-28" />
-      )}
+      {canEdit && games.length > 0 && <div className="h-28" />}
     </div>
   );
 }

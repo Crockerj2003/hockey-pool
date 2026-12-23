@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 
-const CHANGELOG_VERSION = "2026-02-week-history";
+const CHANGELOG_VERSION = "2026-12-weekend-and-reminders";
 const STORAGE_KEY = `hockey-pool-changelog-dismissed:${CHANGELOG_VERSION}`;
 
 export default function ChangelogBanner() {
@@ -27,7 +27,7 @@ export default function ChangelogBanner() {
         <div>
           <p className="text-sm font-semibold text-foreground">What&apos;s New</p>
           <p className="text-xs text-muted-foreground">
-            We shipped a few updates to make the pool easier to follow.
+            Weekend standings are easier to follow, and optional phone texts are on the pick sheet.
           </p>
         </div>
         <button
@@ -40,9 +40,13 @@ export default function ChangelogBanner() {
       </div>
 
       <ul className="space-y-1 text-sm text-foreground/90">
-        <li>- Standings now include a week selector for previous weekends.</li>
-        <li>- Tap a player in standings to view that week&apos;s picks.</li>
-        <li>- All Picks stay hidden until first game start.</li>
+        <li>- Standings show the last scored weekend until this week locks.</li>
+        <li>- See who still needs to pick, and review your own picks after you submit.</li>
+        <li>- All-time standings now rank by win percentage.</li>
+        <li>- Live scores show on the pick sheet while games are on.</li>
+        <li>- Sign up for a text if you still need to pick.</li>
+        <li>- Saturday and Sunday morning texts show your result and place.</li>
+        <li>- Monday morning texts name the weekend winner.</li>
       </ul>
     </div>
   );

@@ -26,6 +26,8 @@ export interface Game {
   game_time: string;
   status: GameStatus;
   winner: string | null;
+  home_score?: number | null;
+  away_score?: number | null;
 }
 
 export interface Pick {
@@ -46,6 +48,9 @@ export interface LeaderboardEntry {
   player_name: string;
   correct: number;
   total: number;
+  win_pct?: number;
+  weeks_played?: number;
+  streak?: number;
 }
 
 export interface PlayoffSettings {

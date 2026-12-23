@@ -61,15 +61,13 @@ alter table weeks enable row level security;
 alter table games enable row level security;
 alter table picks enable row level security;
 
--- Allow public read access to all tables
+-- Allow public read access to schedule tables
 create policy "Public read access" on players for select using (true);
 create policy "Public read access" on weeks for select using (true);
 create policy "Public read access" on games for select using (true);
-create policy "Public read access" on picks for select using (true);
 
--- Allow public insert/update on picks (players submit their own picks)
-create policy "Public insert picks" on picks for insert with check (true);
-create policy "Public update picks" on picks for update using (true);
+-- Picks are read and written only by the server service role.
+-- See supabase/rls-tighten.sql for existing projects.
 
 -- Service role has full access (for admin operations and sync)
 -- This is handled automatically by Supabase service role key
@@ -80,15 +78,15 @@ create policy "Public update picks" on picks for update using (true);
 
 create table if not exists playoff_settings (
   id uuid primary key default uuid_generate_v4(),
-  bracket_calendar_year int not null default 2026,
-  season_id text not null default '20252026',
+  bracket_calendar_year int not null default 2027,
+  season_id text not null default '20262027',
   picks_lock_at timestamptz,
   ui_enabled boolean not null default false
 );
 
 -- Exactly one settings row (insert manually in Supabase if empty)
 insert into playoff_settings (bracket_calendar_year, season_id)
-select 2026, '20252026'
+select 2027, '20262027'
 where not exists (select 1 from playoff_settings limit 1);
 
 -- Existing projects: add column if the table was created earlier
@@ -114,5 +112,27 @@ alter table playoff_settings enable row level security;
 alter table playoff_picks enable row level security;
 
 create policy "Public read playoff_settings" on playoff_settings for select using (true);
-create policy "Public read playoff_picks" on playoff_picks for select using (true);
-create policy "Public insert playoff_picks" on playoff_picks for insert with check (true);
+-- Playoff picks are read and written only by the server service role.
+
+-- Phone reminder signup. Numbers stay off the public players table.
+create table if not exists sms_subscriptions (
+  player_id uuid primary key references players(id) on delete cascade,
+  phone_e164 text not null,
+  remind_to_pick boolean not null default true,
+  weekend_updates boolean not null default true,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists sms_log (
+  id uuid primary key default uuid_generate_v4(),
+  player_id uuid references players(id) on delete cascade,
+  kind text not null,
+  week_id uuid references weeks(id) on delete cascade,
+  body text not null,
+  sent_at timestamptz default now(),
+  unique (player_id, kind, week_id)
+);
+
+alter table sms_subscriptions enable row level security;
+alter table sms_log enable row level security;

@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase";
+import {
+  ADMIN_COOKIE,
+  adminSessionToken,
+  isAdminRequest,
+} from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest) {
+  return NextResponse.json({ authenticated: isAdminRequest(request) });
+}
 
 // POST /api/admin - Verify admin password
 export async function POST(request: NextRequest) {
@@ -12,7 +21,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid password" }, { status: 401 });
     }
 
-    return NextResponse.json({ success: true });
+    const token = adminSessionToken();
+    const response = NextResponse.json({ success: true });
+    if (token) {
+      response.cookies.set(ADMIN_COOKIE, token, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 60 * 60 * 24 * 14,
+      });
+    }
+    return response;
   } catch {
     return NextResponse.json(
       { error: "Invalid request" },
@@ -23,8 +43,7 @@ export async function POST(request: NextRequest) {
 
 // PATCH /api/admin - Override a game winner (admin only)
 export async function PATCH(request: NextRequest) {
-  const authHeader = request.headers.get("authorization");
-  if (authHeader?.replace("Bearer ", "") !== process.env.ADMIN_PASSWORD) {
+  if (!isAdminRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

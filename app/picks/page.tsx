@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { Game, Player, Pick as PickType, PlayoffPick } from "@/lib/types";
-import { formatDisplayDate, isWeekendLocked } from "@/lib/dates";
+import { formatDisplayDate, formatLockTime, isWeekendLocked } from "@/lib/dates";
+import MissingPicks from "@/components/MissingPicks";
 import { usePlayoffsUiEnabled } from "@/lib/features";
 import { cn } from "@/lib/utils";
 import GameCard from "@/components/GameCard";
@@ -36,6 +37,8 @@ export default function PicksViewPage() {
   const [allPicks, setAllPicks] = useState<PickType[]>([]);
   const [expandedPlayer, setExpandedPlayer] = useState<string | null>(null);
   const [lockTime, setLockTime] = useState<string | null>(null);
+  const [revealedFromApi, setRevealedFromApi] = useState(false);
+  const [missingNames, setMissingNames] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [playoffPicks, setPlayoffPicks] = useState<PlayoffPickRow[]>([]);
@@ -56,6 +59,12 @@ export default function PicksViewPage() {
         setGames(picksData.games || []);
         setAllPicks(picksData.picks || []);
         setLockTime(picksData.week?.lock_time || null);
+        setRevealedFromApi(!!picksData.revealed);
+        setMissingNames(
+          (picksData.missing_players || []).map(
+            (player: { name: string }) => player.name
+          )
+        );
       } catch {
         // ignore
       } finally {
@@ -114,7 +123,7 @@ export default function PicksViewPage() {
     {} as Record<string, Game[]>
   );
   const sortedDates = Object.keys(gamesByDate).sort();
-  const picksRevealed = isWeekendLocked(lockTime);
+  const picksRevealed = revealedFromApi || isWeekendLocked(lockTime);
 
   const playoffByPlayer = useMemo(() => {
     const m = new Map<
@@ -188,7 +197,7 @@ export default function PicksViewPage() {
           type="button"
           onClick={() => setView("weekend")}
           className={cn(
-            "rounded-md py-2.5 text-xs font-medium transition-all sm:text-sm",
+            "min-w-0 rounded-md px-1 py-2.5 text-[11px] font-medium transition-all sm:text-sm",
             activeView === "weekend"
               ? "bg-primary text-primary-foreground shadow"
               : "text-muted-foreground hover:text-foreground"
@@ -200,7 +209,7 @@ export default function PicksViewPage() {
           type="button"
           onClick={() => setView("compare")}
           className={cn(
-            "rounded-md py-2.5 text-xs font-medium transition-all sm:text-sm",
+            "min-w-0 rounded-md px-1 py-2.5 text-[11px] font-medium transition-all sm:text-sm",
             activeView === "compare"
               ? "bg-primary text-primary-foreground shadow"
               : "text-muted-foreground hover:text-foreground"
@@ -237,6 +246,13 @@ export default function PicksViewPage() {
                 : "Picks are hidden until the first game starts"}
             </p>
           </div>
+
+          {!picksRevealed && (
+            <MissingPicks
+              names={missingNames}
+              lockLabel={formatLockTime(lockTime)}
+            />
+          )}
 
           {!picksRevealed && (
             <div className="mb-4 rounded-lg bg-yellow-500/10 px-4 py-3 text-sm text-yellow-400">

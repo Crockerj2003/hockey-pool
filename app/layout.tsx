@@ -10,13 +10,15 @@ export const metadata: Metadata = {
   title: "Hockey Pool",
   description: "Pick NHL game winners with your friends",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#0a0f1a",
 };
 
@@ -28,7 +30,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={inter.className}>
-        <main className="mx-auto min-h-screen max-w-lg pb-20 pt-4">
+        <main className="mx-auto min-h-screen w-full max-w-lg overflow-x-hidden pb-20 pt-4">
           <ChangelogBanner />
           {children}
         </main>
