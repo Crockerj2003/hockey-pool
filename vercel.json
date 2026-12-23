@@ -15,6 +15,14 @@
     {
       "path": "/api/playoff/sync-stats",
       "schedule": "15 */2 * * *"
+    },
+    {
+      "path": "/api/sms/dispatch",
+      "schedule": "0 23 * * 4"
+    },
+    {
+      "path": "/api/sms/dispatch",
+      "schedule": "0 13 * * 0,1,6"
     }
   ]
 }

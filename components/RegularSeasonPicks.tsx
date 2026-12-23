@@ -9,6 +9,7 @@ import {
 } from "@/lib/dates";
 import GameCard from "@/components/GameCard";
 import MissingPicks from "@/components/MissingPicks";
+import PhoneReminders from "@/components/PhoneReminders";
 import { Lock, Send, Loader2, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -221,6 +222,8 @@ export default function RegularSeasonPicks() {
           Select your name to pick winners.
         </div>
       )}
+
+      {selectedPlayer && <PhoneReminders playerId={selectedPlayer} />}
 
       {!locked && (
         <MissingPicks names={missingNames} lockLabel={lockLabel} />

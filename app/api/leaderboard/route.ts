@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
   const requestedWeekId = searchParams.get("week_id");
   const supabase = getServiceSupabase();
 
-  const { data: players } = await supabase.from("players").select("*");
+  const { data: players } = await supabase.from("players").select("id,name,is_active");
 
   if (!players) {
     return jsonNoStore({ leaderboard: [] });

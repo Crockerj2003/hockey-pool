@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const includeAll = searchParams.get("all") === "true";
 
-  let query = supabase.from("players").select("*");
+  let query = supabase.from("players").select("id,name,is_active,created_at");
   if (!includeAll) {
     query = query.eq("is_active", true);
   }
