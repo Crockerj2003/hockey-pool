@@ -74,7 +74,7 @@ Open [http://localhost:3000](http://localhost:3000)
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `ADMIN_PASSWORD`
    - `CRON_SECRET`
-   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` if you want texts to send
+   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` if you want texts to send. The Saturday, Sunday, Monday, and reminder dispatch records Twilio's response, with the destination shown as the last four digits.
 4. Deploy! The cron jobs in `vercel.json` sync weekend games and scores, and send opted-in texts.
 5. After deploy, run `supabase/rls-tighten.sql` in the Supabase SQL editor so picks cannot be read directly with the public anon key. Run `supabase/sms.sql` if the phone tables are not there yet.
 

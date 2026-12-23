@@ -70,6 +70,7 @@ async function handle(request: NextRequest) {
   const supabase = getServiceSupabase();
   let sent = 0;
   let skipped = 0;
+  const requests = [];
   for (const message of prepared) {
     const { data: existing } = await supabase
       .from("sms_log")
@@ -91,7 +92,19 @@ async function handle(request: NextRequest) {
       skipped += 1;
       continue;
     }
-    await sendSms(subscription.phone_e164, message.body);
+    const result = await sendSms(subscription.phone_e164, message.body);
+    requests.push({
+      player_name: message.player_name,
+      url: result.url,
+      from: result.from,
+      to_last4: result.to_last4,
+      text: result.text,
+      accepted: result.accepted,
+      provider_status: result.provider_status,
+      provider_sid: result.provider_sid,
+      provider_message: result.provider_message,
+    });
+    if (!result.accepted) continue;
     await supabase.from("sms_log").insert({
       player_id: message.player_id,
       kind: message.kind,
@@ -101,7 +114,7 @@ async function handle(request: NextRequest) {
     sent += 1;
   }
 
-  return NextResponse.json({ kind, week_id: weekId, sent, skipped });
+  return NextResponse.json({ kind, week_id: weekId, sent, skipped, requests });
 }
 
 export async function GET(request: NextRequest) {
