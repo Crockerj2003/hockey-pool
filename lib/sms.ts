@@ -179,27 +179,68 @@ export function smsConfigured(): boolean {
   );
 }
 
-export async function sendSms(to: string, body: string): Promise<void> {
+export interface SmsSendResult {
+  url: string;
+  from: string;
+  to_last4: string;
+  text: string;
+  accepted: boolean;
+  provider_status?: number;
+  provider_sid?: string;
+  provider_message?: string;
+}
+
+const TWILIO_MESSAGES_URL =
+  "https://api.twilio.com/2010-04-01/Accounts/{AccountSid}/Messages.json";
+
+export async function sendSms(to: string, body: string): Promise<SmsSendResult> {
   const sid = process.env.TWILIO_ACCOUNT_SID;
   const token = process.env.TWILIO_AUTH_TOKEN;
-  const from = process.env.TWILIO_FROM_NUMBER;
+  const from = process.env.TWILIO_FROM_NUMBER || "";
+  const request: SmsSendResult = {
+    url: TWILIO_MESSAGES_URL,
+    from,
+    to_last4: phoneLast4(to),
+    text: body,
+    accepted: false,
+  };
   if (!sid || !token || !from) {
-    throw new Error("SMS is not configured");
+    return { ...request, provider_message: "SMS is not configured" };
   }
 
   const auth = Buffer.from(`${sid}:${token}`).toString("base64");
-  const response = await fetch(
-    `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ To: to, From: from, Body: body }),
-    }
-  );
-  if (!response.ok) {
-    throw new Error(`Twilio send failed (${response.status})`);
+  try {
+    const response = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ To: to, From: from, Body: body }),
+      }
+    );
+    const result = (await response.json()) as {
+      sid?: string;
+      status?: string;
+      message?: string;
+      error_message?: string;
+    };
+    const accepted = response.ok && !!result.sid;
+    return {
+      ...request,
+      accepted,
+      provider_status: response.status,
+      provider_sid: result.sid,
+      provider_message: accepted
+        ? result.status || "accepted"
+        : result.message || result.error_message || `Twilio send failed (${response.status})`,
+    };
+  } catch (error) {
+    return {
+      ...request,
+      provider_message: error instanceof Error ? error.message : "Twilio send failed",
+    };
   }
 }
